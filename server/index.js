@@ -1,99 +1,118 @@
 const express = require('express')
-const app = express()
-app.use(express.json()) //// Parses incoming JSON requests so you can access data via req.body
 const cors = require('cors')
-app.use(cors())
+const pool = require('./db')
 
-//temporary storage
-let expenses = [
-    {
-        id: 1,
-        amount: 1850,
-        category: 'Electricity',
-        date: '2026-10-05',
-        note: 'Meralco bill'
+const app = express()
+app.use(express.json());
+app.use(cors());
+
+function validateExpense(body) {
+    const { amount, category, date } = body
+    if (!amount || Number(amount) <= 0 || !category || !date) {
+        return 'Please provide a valid amount, category, and date.'
     }
-];
+    return null;
+}
 
+// ----------- ROUTES -------------
 // READ: get all expense
-app.get('/expenses', (req, res) => { // incoming request and outgoing response
-    res.json(expenses);
+app.get('/expenses', async (req, res) => {
+    try {
+        const result = await pool.query(
+            'SELECT * FROM expenses ORDER BY date DESC, id DESC'
+        )
+        res.json(result.rows)
+    } catch (err) {
+        console.error(err)
+        res.status(500).json({ message: 'Server error' })
+    }
 })
 
 // CREATE: add an expense
-app.post('/expenses/', (req, res) => {
-    const { amount, category, date, note } = req.body; // receives data. 
+app.post('/expenses/', async (req, res) => {
+    const error = validateExpense(req.body)
+    if (error) return res.status(400).json({ message: error })
+    
+    const { amount, category, date, note } = req.body 
 
-    if (!amount || Number(amount) <=0 || !category || !date) {
-        return res.status(400).json({
-            message: 'Please provide a valid amount, category, and date.'
-        });
+    try {
+        const result = await pool.query(
+            `INSERT INTO expenses (amount, category, date, note)
+            VALUES ($1, $2, $3, $4)
+            RETURNING *`,
+            [Number(amount), category, date, note || '']
+        )
+        res.status(201).json({
+            message: 'Expense create successfully',
+            expense: result.rows[0],
+        })
+    } catch (err) {
+        console.error(err)
+        res.status(500).json({ message: 'Server error'})
     }
-
-    const newExpense = {
-        id: Date.now(),
-        amount: Number(amount),
-        category,
-        date,
-        note: note || ''
-    }
-
-    expenses.push(newExpense)
-
-    res.status(201).json({ // ({}) is the entire object, message is the prop, and the string is the value
-    message: "Expense created successfully", 
-    expense: newExpense
-    });
 })
+
 
 //UPDATE: Modify an existing expense
-app.put('/expenses/:id', (req, res) => {
+app.put('/expenses/:id', async (req, res) => {
     const id = Number(req.params.id);
-    const { amount, category, date, note} = req.body; // data sent along with the request
-    const expenseIndex = expenses.findIndex(
-        expense => expense.id === id
-    );
+    if (Number.isNaN(id)) {
+        return res.status(400).json({ message: 'Invalid id'})
+    }
+    const error = validateExpense(req.body)
+    if (error) return res.status(400).json({ message: error })
+    const { amount, category, date, note} = req.body;
 
-    if (expenseIndex === - 1) {
-        return res.status(404).json({
-            message: 'Expense not found'
-        });
-    }
+    try {
+        const result = await pool.query(
+            `UPDATE expenses
+            SET amount = $1, category = $2, date = $3, note = $4
+            WHERE id = $5
+            RETURNING *
+            `,
+            [Number(amount), category, date, note || '', id]
+        )
+        
+        if (result.rowCount === 0) {
+            return res.status(404).json({ message: 'Expense not found' })
+        }
 
-    if (!amount || Number(amount) <=0 || !category || !date) {
-    return res.status(400).json({
-        message: 'Please provide a valid amount, category, and date.'
-        });
+        res.json({
+            message: 'Expense updated successfully',
+            expense: result.rows[0],
+        })
+    } catch (err) {
+        console.log(err)
+        res.status(500).json({ message: 'Server error' })
     }
-    const updatedExpense = {
-        id,
-        amount: Number(amount),
-        category,
-        date,
-        note: note || '',
-    }
-    expenses[expenseIndex] = updatedExpense;
-    res.json({
-        message: 'Expense Updated Successfully',
-        expense: updatedExpense
-    });
 })
 
-app.delete('/expenses/:id', (req, res) => {
-    const id = Number(req.params.id); // 
-
-    const expenseExists = expenses.some(
-        expense => expense.id === id
-    );
-
-    if (!expenseExists) {
-        return res.status(404).json({
-            message: 'Expenses id not found!'
-        });
+app.delete('/expenses/:id', async (req, res) => {
+    const id = Number(req.params.id);
+    if (Number.isNaN(id)) {
+    return res.status(400).json({ message: 'Invalid ID' })
     }
-    expenses = expenses.filter((expense) => expense.id !== id)
-    res.status(204).send() // HTTP rules say that 204 must not have a body
+    
+    try {
+        const result = await pool.query('DELETE FROM expenses WHERE id = $1', [id])
+
+        if (result.rowCount === 0) {
+            return res.status(404).json({ message: 'Expense not found'})
+        }
+
+        res.status(204).send()
+    } catch (err) {
+        console.log(err)
+        res.status(500).json({ message: 'Server error'})
+    }
 })
 
-app.listen(3000, () => console.log('Server running on port 3000'))
+// 7. Listen
+app.listen(3000, (err) => {
+    if (err) {
+        console.error('Listen failed:', err.message)
+        process.exit(1)
+    }
+    console.log('Server running on port 3000')
+})
 

@@ -1,4 +1,3 @@
-
 import { useState, useEffect } from 'react'
 import { BarChart, Bar, XAxis, YAxis, Tooltip} from 'recharts'
 
@@ -52,9 +51,9 @@ async function handleAdd() {
   const body =  { amount: Number(amount), category, date, note }
   try {
     if (editingId !== null) {
-      const res = await fetch(`${API_URL}/${editingId}`, {
-        method: 'PUT',
-        headers: {'Content-Type': 'application/json'}, // tells the server that the body is JSON
+      const res = await fetch(`${API_URL}/${editingId}`, { // template URL string
+        method: 'PUT', // HTTP server tells us which CRUD action to do
+        headers: {'Content-Type': 'application/json'}, // tells the server how to read it because the server will not know the format.
         body: JSON.stringify(body), // changes JS object into JSON String. Request body must be a string
       })
       if (!res.ok) throw new Error('Update failed')
@@ -100,14 +99,6 @@ async function handleAdd() {
       setError('Could not delete. Is the server running?')
     }
   }
-    
-  function handleClear() {
-    setExpenses([]);
-  }
-
-  useEffect(() => {
-    localStorage.setItem('expenses', JSON.stringify(expenses))
-  }, [expenses])
   const filteredExpenses = expenses.filter((expense) => expense.date.startsWith(month))
   const total = filteredExpenses.reduce((sum, expense) => sum + expense.amount, 0) // calculates the total of the expenses
   const totalsByCategory = filteredExpenses.reduce((totals, expense) => { // .reduce takes an array and combines its items into one final result.
@@ -149,12 +140,12 @@ async function handleAdd() {
         onChange={(e) => setNote(e.target.value)} // on keystrokes, activate event and change the value of note
         placeholder="Note"
       />
-      <button onClick={handleClear}>Clear all</button>
 
       <input
       type="month"
       value={month}
       onChange={(e) => setMonth(e.target.value)}
+      placeholder="Search Month"
       />
       <p>Draft: {amount} | {category} | {date} | {note}</p>
       <h2>Total: ₱{total}</h2>
