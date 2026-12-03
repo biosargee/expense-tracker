@@ -1,9 +1,5 @@
-async function loadData() {
-    try {
-        const response = await fetch('https://example.com') // waits for fulfill
-        const data = await response.json();
-        console.log(data);
-    } catch (error) {
-        console.error('Something failed', error); // handles rejection
-    }
-}
+const express = require('express');
+const app = express();
+
+// tells express to read incoming JSON and put it in req.body
+app.use(express.json());
