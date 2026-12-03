@@ -101,12 +101,29 @@ const validateExpense = [
         handleValidationErrors
     ]
 
+function requireAuth(req, res, next) {
+    const header = req.headers.authorization || '' // looks for authorization header sent by frontend
+    const [scheme, token] = header.split(' ') // scheme identifying the method used for auth.
+
+    if (scheme !== 'Bearer' || !token) { // if the mode of auth isnt bearer, or no token, error
+        return res.status(401).json({ message: 'Login Required' })
+    }
+    try {
+        const payload = jwt.verify(token, process.env.JWT_SECRET)
+        req.user = { id: payload.userId}
+        next()
+    } catch (err) {
+        return res.status(401).json({ message: 'Invalid or expired token '})
+    }
+}
+
 // ----------- ROUTES -------------
 // READ: get all expense
-app.get('/expenses', async (req, res) => {
+app.get('/expenses', requireAuth, async (req, res) => {
     try {
         const result = await pool.query(
-            'SELECT * FROM expenses ORDER BY date DESC, id DESC'
+            'SELECT * FROM expenses WHERE user_id = $1 ORDER BY date DESC, id DESC'
+            [req.user.id]
         )
         res.json(result.rows)
     } catch (err) {
@@ -116,16 +133,16 @@ app.get('/expenses', async (req, res) => {
 })
 
 // CREATE: add an expense
-app.post('/expenses/', validateExpense, async (req, res) => {
+app.post('/expenses/', requireAuth, validateExpense, async (req, res) => {
     // req - holds all incoming info sent by the client to your server. Ex. req.body, req.params, req.headers.
     // res - sends an answer back to the client. Ex. res.status, res.json
     const { amount, category, date, note } = req.body // Destructuring helps in unpacking multiple properties at once
     try {
         const result = await pool.query(
-            `INSERT INTO expenses (amount, category, date, note)
+            `INSERT INTO expenses (amount, category, date, note, user_id)
             VALUES ($1, $2, $3, $4)
             RETURNING *`,
-            [Number(amount), category, date, note || '']
+            [Number(amount), category, date, note || '', req.user.id]
         )
         res.status(201).json({
             message: 'Expense create successfully',
@@ -195,7 +212,7 @@ app.post('/auth/login', validateLogin, async (req, res) => {
 
 
 //UPDATE: Modify an existing expense
-app.put('/expenses/:id', validateExpense, async (req, res) => {
+app.put('/expenses/:id', requireAuth, validateExpense, async (req, res) => {
     const id = Number(req.params.id);
     if(Number.isNaN(id)) {
         return res.status(400).json({ message: 'Invalid id'})
@@ -205,10 +222,10 @@ app.put('/expenses/:id', validateExpense, async (req, res) => {
         const result = await pool.query(
             `UPDATE expenses
             SET amount = $1, category = $2, date = $3, note = $4
-            WHERE id = $5
+            WHERE id = $5 AND user_id = $6
             RETURNING *
             `,
-            [Number(amount), category, date, note || '', id]
+            [Number(amount), category, date, note || '', id, req.user.id]
         )
 
         if (result.rowCount === 0) {
@@ -225,13 +242,16 @@ app.put('/expenses/:id', validateExpense, async (req, res) => {
     }
 })
 
-app.delete('/expenses/:id', async (req, res) => {
+app.delete('/expenses/:id', requireAuth, async (req, res) => {
     const id = Number(req.params.id);
     if (Number.isNaN(id)) {
         return res.status(400).json({ message: 'Invalid ID' })
     }
     try {
-        const result = await pool.query('DELETE FROM expenses WHERE id = $1', [id])
+        const result = await pool.query(
+            'DELETE FROM expenses WHERE id = $1 AND user.id = $2', 
+            [id, req.user.id]
+        )
 
         if (result.rowCount === 0) {
             return res.status(404).json({ message: 'Expense not found' })
